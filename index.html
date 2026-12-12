@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1120">
+  <meta name="description" content="Informasi dan tur virtual 3D kontrakan milik Bapak Deni Priatno di Karawang dan Banjar.">
+  <title>Kontrakan Bapak Deni Priatno | Tur Virtual 3D</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<!--
+  KONTRAK DOM (untuk walkthrough-engine.js dan app-ui.js)
+
+  Landing : #landing-view #admin-open-btn #hero-owner-name #hero-creator-note
+            #stat-total #stat-available #filter-bar [data-filter] #map-container #property-grid
+  Tur 3D  : #walkthrough-view #three-canvas-container #scroll-track #btn-back #hud-property-name
+            #scroll-percent #progress-bar #room-label #room-detail #door-selector [data-door]
+            #scroll-hint #cta-card #cta-title #cta-price #cta-status #cta-whatsapp #walkthrough-error
+  Admin   : #admin-modal #admin-close-btn #admin-login #admin-pin-input #admin-login-btn
+            #admin-login-error #admin-panel #admin-wa-input #admin-pin-new #admin-property-list
+            #admin-save-btn #admin-export-btn #admin-reset-btn #admin-export-output #admin-status
+
+  Tampil/sembunyi elemen : atribut "hidden".
+  Kelas untuk render JS  : .property-card .card-head .card-title .card-meta .card-summary .card-price
+                           .card-actions .badge.badge-available .badge.badge-occupied .door-list
+                           .door-chip(.available|.occupied) .btn .btn-primary .btn-ghost
+                           .filter-btn.is-active .door-btn.is-active .admin-row .switch
+-->
+
+  <main id="landing-view">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">DP</span>
+        <span class="brand-text">Kontrakan Deni Priatno</span>
+      </div>
+      <button type="button" id="admin-open-btn" class="btn btn-ghost">Admin</button>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">Tur Virtual 3D • Karawang &amp; Banjar</p>
+      <h1>Kontrakan milik <span id="hero-owner-name">Bapak Deni Priatno</span></h1>
+      <p id="hero-creator-note" class="hero-note">Website resmi informasi &amp; tur virtual 3D kontrakan milik Bapak Deni Priatno. Dibuat oleh putranya untuk memudahkan calon penyewa melihat langsung tata ruang, lingkungan, dan ketersediaan unit secara transparan.</p>
+      <div class="stats">
+        <div class="stat"><strong id="stat-total">5</strong><span>Properti</span></div>
+        <div class="stat"><strong id="stat-available">-</strong><span>Siap Huni</span></div>
+      </div>
+    </section>
+
+    <nav id="filter-bar" class="filter-bar" aria-label="Filter properti">
+      <button type="button" class="filter-btn is-active" data-filter="all">Semua</button>
+      <button type="button" class="filter-btn" data-filter="available">Kosong</button>
+      <button type="button" class="filter-btn" data-filter="occupied">Terisi</button>
+      <button type="button" class="filter-btn" data-filter="rumah">Rumah</button>
+      <button type="button" class="filter-btn" data-filter="petakan">Petakan</button>
+    </nav>
+
+    <section class="section">
+      <h2>Peta Lokasi</h2>
+      <div id="map-container" role="region" aria-label="Peta lokasi kontrakan"></div>
+      <p class="hint">Konfirmasi titik lokasi yang tepat lewat WhatsApp sebelum survei.</p>
+    </section>
+
+    <section class="section">
+      <h2>Pilih Unit</h2>
+      <div id="property-grid" class="property-grid" aria-live="polite"></div>
+      <noscript><p class="hint">Aktifkan JavaScript untuk melihat daftar unit.</p></noscript>
+    </section>
+
+    <footer class="footer">Data ketersediaan dapat berubah. Pastikan kembali ke pemilik.</footer>
+  </main>
+
+  <section id="walkthrough-view" hidden>
+    <div id="three-canvas-container" aria-label="Tampilan 3D"></div>
+
+    <header class="hud-header">
+      <div class="hud-row">
+        <button type="button" id="btn-back" class="btn btn-ghost">&larr; Kembali</button>
+        <span id="hud-property-name" class="hud-title"></span>
+        <span id="scroll-percent" class="hud-percent">0%</span>
+      </div>
+      <div class="progress"><div id="progress-bar"></div></div>
+      <div id="door-selector" class="door-selector" role="group" aria-label="Pilih pintu" hidden>
+        <button type="button" class="door-btn is-active" data-door="1">Pintu 1</button>
+        <button type="button" class="door-btn" data-door="2">Pintu 2</button>
+        <button type="button" class="door-btn" data-door="3">Pintu 3</button>
+        <button type="button" class="door-btn" data-door="4">Pintu 4</button>
+      </div>
+      <div class="room-indicator" aria-live="polite">
+        <strong id="room-label">Tampak Depan</strong>
+        <span id="room-detail"></span>
+      </div>
+    </header>
+
+    <p id="scroll-hint" class="scroll-hint">Gulir ke bawah untuk berjalan &darr;</p>
+    <p id="walkthrough-error" class="walkthrough-error" role="alert" hidden></p>
+    <div id="scroll-track" aria-hidden="true"></div>
+
+    <aside id="cta-card" class="cta-card">
+      <div class="cta-info">
+        <strong id="cta-title"></strong>
+        <span id="cta-price" class="card-price"></span>
+        <span id="cta-status" class="badge"></span>
+      </div>
+      <a id="cta-whatsapp" class="btn btn-primary" href="#" target="_blank" rel="noopener noreferrer">Chat WhatsApp</a>
+    </aside>
+  </section>
+
+  <div id="admin-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="admin-title" hidden>
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="admin-title">Menu Admin</h2>
+        <button type="button" id="admin-close-btn" class="btn btn-ghost" aria-label="Tutup">&times;</button>
+      </div>
+
+      <div id="admin-login">
+        <label for="admin-pin-input">PIN Admin</label>
+        <input type="password" id="admin-pin-input" inputmode="numeric" autocomplete="off">
+        <p id="admin-login-error" class="error-text" role="alert" hidden>PIN salah.</p>
+        <button type="button" id="admin-login-btn" class="btn btn-primary">Masuk</button>
+      </div>
+
+      <div id="admin-panel" hidden>
+        <p class="hint">Perubahan hanya tersimpan di browser ini. Agar dilihat pengunjung lain, perbarui properties-data.js lalu push.</p>
+        <label for="admin-wa-input">Nomor WhatsApp (62...)</label>
+        <input type="tel" id="admin-wa-input" inputmode="tel">
+        <label for="admin-pin-new">PIN baru (opsional, minimal 4 karakter)</label>
+        <input type="password" id="admin-pin-new" autocomplete="new-password">
+        <div id="admin-property-list"></div>
+        <div class="admin-actions">
+          <button type="button" id="admin-save-btn" class="btn btn-primary">Simpan</button>
+          <button type="button" id="admin-export-btn" class="btn btn-ghost">Ekspor JSON</button>
+          <button type="button" id="admin-reset-btn" class="btn btn-ghost">Reset</button>
+        </div>
+        <textarea id="admin-export-output" rows="8" readonly hidden></textarea>
+        <p id="admin-status" class="hint" role="status"></p>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="properties-data.js"></script>
+  <script src="scene-palem-kondang.js"></script>
+  <script src="scene-kosambi-banjar.js"></script>
+  <script src="scene-petakan.js"></script>
+  <script src="walkthrough-engine.js"></script>
+  <script src="app-ui.js"></script>
+</body>
+</html>
