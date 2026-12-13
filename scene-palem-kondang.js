@@ -101,9 +101,9 @@ window.Vault3D.SceneBuilders['palem-kondang-asri'] = function (THREE, helpers, p
     [0, w].forEach(u => ax === 'x' ? box(0.07, 2.14, 0.17, woodDark, x + u, 1.07, z) : box(0.17, 2.14, 0.07, woodDark, x, 1.07, z + u));
     doorsToAnimate.push({ pivot: pv, door: pv, mesh: pv, object: pv, axis: 'y', closedAngle: 0, openAngle: angle, targetAngle: angle, targetRotationY: angle, pct: end, triggerPct: end, startPct: start, endPct: end });
   };
-  const interiorLights = [];
   const light = (x, y, z, color, power) => {
-    interiorLights.push({ x, y, z, color, intensity: power * 1.15, distance: 7 });
+    const l = new THREE.PointLight(color, phys ? power * 8 : power, 7, phys ? 2 : 1);
+    l.position.set(x, y, z); g.add(l);
   };
   const pendant = (x, z, color, power) => {
     rod([x, 3, z], [x, 2.6, z], 0.008, dark);
@@ -112,13 +112,17 @@ window.Vault3D.SceneBuilders['palem-kondang-asri'] = function (THREE, helpers, p
     light(x, 2.35, z, color, power);
   };
 
-  // ---------- sky & street (memakai HemisphereLight + DirectionalLight utama dari WalkthroughEngine) ----------
+  // ---------- sky, sun, street ----------
   const skyC = canvas(256, (x) => {
     const gr = x.createLinearGradient(0, 0, 0, 256);
     gr.addColorStop(0, '#5e9fe0'); gr.addColorStop(0.5, '#cfe8fa'); gr.addColorStop(1, '#f6ead2');
     x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
   });
   const sky = add(new THREE.SphereGeometry(55, 32, 16), new THREE.MeshBasicMaterial({ map: texture(skyC), side: THREE.BackSide, fog: false }), 0, 0, 0);
+  g.add(new THREE.HemisphereLight(0xeaf4ff, 0x8a7458, phys ? 1.5 : 0.65));
+  const sun = new THREE.DirectionalLight(0xfff0d2, phys ? 1.8 : 0.75);
+  sun.position.set(7, 12, 11); sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -0.001;
+  Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16 }); g.add(sun);
 
   box(30, 0.1, 40, mat(0x7d8a58, 1), 0, -0.3, -4);
   slab(-15, 15, 8.4, 14, speckle('#47494c', ['#2f3033', '#6b6d70'], 2600), 2, 0.95, -0.15);
@@ -319,14 +323,14 @@ window.Vault3D.SceneBuilders['palem-kondang-asri'] = function (THREE, helpers, p
 
   // ---------- camera path: [pct, posX, posZ, lookX, lookY, lookZ] ----------
   const waypoints = [
-    [0, 1.6, 13.5, -0.3, 1.55, 0, false], [10, 0.6, 8.2, -0.4, 1.55, 0, false], [18, -0.5, 2.2, -0.5, 1.5, -2, false],
-    [22, -0.5, 0.2, -1.2, 1.45, -3, true], [30, -0.6, -1.1, -2.8, 1.35, -2.5, true], [40, -0.7, -3.0, -2.6, 1.4, -3, true],
-    [45, -0.8, -4.7, 0.8, 1.45, -6, true], [50, 0.05, -5.9, 2.6, 1.3, -6.4, true], [54, 0.05, -6.1, 3, 1.3, -6.8, true],
-    [58, -0.7, -7.7, 0.8, 1.45, -9.2, true], [63, 0.05, -9.2, 2.8, 1.3, -9.8, true], [68, -0.5, -9.9, 0.3, 1.5, -14, true],
-    [76, 0.3, -11.4, 0.8, 1.35, -14, true], [84, -0.3, -12.3, -2.5, 1.4, -12.3, true], [92, -1.6, -12.3, -3.2, 1.35, -12.8, true],
-    [100, -2.1, -12.3, -3.2, 1.35, -13.4, true]
-  ].map(([pct, px, pz, lx, ly, lz, interior]) => ({ pct, pos: new V(px, 1.55, pz), lookAt: new V(lx, ly, lz), interior }));
+    [0, 1.6, 13.5, -0.3, 1.55, 0], [10, 0.6, 8.2, -0.4, 1.55, 0], [18, -0.5, 2.2, -0.5, 1.5, -2],
+    [22, -0.5, 0.2, -1.2, 1.45, -3], [30, -0.6, -1.1, -2.8, 1.35, -2.5], [40, -0.7, -3.0, -2.6, 1.4, -3],
+    [45, -0.8, -4.7, 0.8, 1.45, -6], [50, 0.05, -5.9, 2.6, 1.3, -6.4], [54, 0.05, -6.1, 3, 1.3, -6.8],
+    [58, -0.7, -7.7, 0.8, 1.45, -9.2], [63, 0.05, -9.2, 2.8, 1.3, -9.8], [68, -0.5, -9.9, 0.3, 1.5, -14],
+    [76, 0.3, -11.4, 0.8, 1.35, -14], [84, -0.3, -12.3, -2.5, 1.4, -12.3], [92, -1.6, -12.3, -3.2, 1.35, -12.8],
+    [100, -2.1, -12.3, -3.2, 1.35, -13.4]
+  ].map(([pct, px, pz, lx, ly, lz]) => ({ pct, pos: new V(px, 1.55, pz), lookAt: new V(lx, ly, lz) }));
 
-  return { group: g, waypoints, doorsToAnimate, interiorLights };
+  return { group: g, waypoints, doorsToAnimate };
 };
 })();

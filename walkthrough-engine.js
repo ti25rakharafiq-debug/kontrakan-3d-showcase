@@ -912,7 +912,6 @@
   var TEX_KEYS = ['map', 'bumpMap', 'roughnessMap', 'normalMap', 'aoMap', 'emissiveMap', 'alphaMap', 'metalnessMap', 'lightMap', 'displacementMap'];
 
   var S = {
-    zoom: 1, zoomTarget: 1, pinchDist: 0,
     renderer: null, scene: null, camera: null, container: null, onProgress: null,
     hemi: null, sun: null, camLight: null, sky: null, envRT: null,
     group: null, extraLights: [], ownedBackground: null,
@@ -1022,65 +1021,15 @@
     container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:24px;box-sizing:border-box;text-align:center;font:500 15px/1.5 system-ui,sans-serif;color:#e8e8e8;background:#1b1d22;">' + msg + '</div>';
   }
 
-  function detectMobileOrDesktopSiteOnPhone() {
-    var uaMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-    var hasTouch = (navigator.maxTouchPoints || 0) > 0 ||
-      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    var smallPhysicalScreen = Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 900;
-    return uaMobile || (hasTouch && smallPhysicalScreen);
-  }
-
   function onResize() {
     if (!S.renderer || !S.container) return;
-    var w = Math.max(1, S.container.clientWidth || document.documentElement.clientWidth || window.innerWidth);
-    var h = Math.max(1, S.container.clientHeight || document.documentElement.clientHeight || window.innerHeight);
-    S.isMobile = detectMobileOrDesktopSiteOnPhone();
-
-    var maxDpr = S.isMobile ? (w >= 820 ? 1.25 : 1.5) : 2;
-    S.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    var w = Math.max(1, S.container.clientWidth || window.innerWidth);
+    var h = Math.max(1, S.container.clientHeight || window.innerHeight);
     S.renderer.setSize(w, h, false);
-
-    var aspect = w / h;
-    S.camera.aspect = aspect;
-    S.camera.fov = clamp(74 - (aspect - 0.5) * 16, 58, 74);
-    S.camera.zoom = S.zoom;
+    S.camera.aspect = w / h;
+    S.camera.fov = (w / h) < 1 ? 74 : 62;
     S.camera.updateProjectionMatrix();
     S.shadowDirty = true;
-  }
-
-  function touchDistance(touches) {
-    var dx = touches[0].clientX - touches[1].clientX;
-    var dy = touches[0].clientY - touches[1].clientY;
-    return Math.sqrt(dx * dx + dy * dy);
-  }
-
-  function onTouchStart(e) {
-    if (!S.active || !e.touches) return;
-    if (e.touches.length === 2) {
-      S.pinchDist = touchDistance(e.touches);
-    }
-  }
-
-  function onTouchMove(e) {
-    if (!S.active || !e.touches || e.touches.length !== 2) return;
-    var dist = touchDistance(e.touches);
-    if (S.pinchDist > 10 && dist > 10) {
-      e.preventDefault();
-      var ratio = dist / S.pinchDist;
-      S.pinchDist = dist;
-      Engine.setZoom(S.zoomTarget * ratio);
-    }
-  }
-
-  function onTouchEnd(e) {
-    if (!e.touches || e.touches.length < 2) S.pinchDist = 0;
-  }
-
-  function onWheelZoom(e) {
-    if (!S.active || (!e.ctrlKey && !e.metaKey)) return;
-    e.preventDefault();
-    var factor = e.deltaY < 0 ? 1.08 : 0.92;
-    Engine.setZoom(S.zoomTarget * factor);
   }
 
   function onVisibility() {
@@ -1093,16 +1042,8 @@
     S.bound = true;
     window.addEventListener('resize', onResize);
     window.addEventListener('orientationchange', onResize);
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibility);
-
     var cv = S.renderer.domElement;
-    cv.addEventListener('touchstart', onTouchStart, { passive: true });
-    cv.addEventListener('touchmove', onTouchMove, { passive: false });
-    cv.addEventListener('touchend', onTouchEnd, { passive: true });
-    cv.addEventListener('dblclick', function () { Engine.resetZoom(); });
-    window.addEventListener('wheel', onWheelZoom, { passive: false });
-
     cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); S.ctxLost = true; pauseLoop(); }, false);
     cv.addEventListener('webglcontextrestored', function () {
       S.ctxLost = false; buildEnv(); S.shadowDirty = true;
@@ -1118,19 +1059,6 @@
   function fillPcts(arr) {
     var n = arr.length, i, j;
     if (!n) return;
-
-    var maxVal = -1;
-    for (i = 0; i < n; i++) {
-      if (arr[i].pct !== undefined && arr[i].pct !== null && !isNaN(arr[i].pct)) {
-        if (arr[i].pct > maxVal) maxVal = arr[i].pct;
-      }
-    }
-    if (maxVal > 0 && maxVal <= 1) {
-      for (i = 0; i < n; i++) {
-        if (arr[i].pct !== undefined && arr[i].pct !== null && !isNaN(arr[i].pct)) arr[i].pct *= 100;
-      }
-    }
-
     if (arr[0].pct === undefined || arr[0].pct === null || isNaN(arr[0].pct)) arr[0].pct = 0;
     if (arr[n - 1].pct === undefined || arr[n - 1].pct === null || isNaN(arr[n - 1].pct)) arr[n - 1].pct = 100;
     for (i = 1; i < n - 1; i++) {
@@ -1277,13 +1205,6 @@
     var a = 1 - Math.pow(1 - 0.085, dt * 60);
     S.current += (S.target - S.current) * a;
     if (Math.abs(S.target - S.current) < 0.01) S.current = S.target;
-
-    if (Math.abs(S.zoomTarget - S.zoom) > 0.0005) {
-      S.zoom += (S.zoomTarget - S.zoom) * a;
-      S.camera.zoom = S.zoom;
-      S.camera.updateProjectionMatrix();
-    }
-
     var p = S.current, vel = dt > 0 ? (p - S.prev) / dt : 0;
     S.prev = p;
     S.walk += (clamp(Math.abs(vel) / 18, 0, 1) - S.walk) * (1 - Math.pow(0.001, dt));
@@ -1371,10 +1292,10 @@
       return false;
     }
     S.renderer = renderer; S.container = containerEl;
-    S.isMobile = detectMobileOrDesktopSiteOnPhone();
+    S.isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 
-    var maxDpr = S.isMobile ? ((containerEl.clientWidth || window.innerWidth) >= 820 ? 1.25 : 1.5) : 2;
-    S.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     if (T.SRGBColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -1425,7 +1346,6 @@
   };
 
   Engine.loadProperty = function (propertyData, doorNumber) {
-    S.zoom = 1; S.zoomTarget = 1; if (S.camera) { S.camera.zoom = 1; S.camera.updateProjectionMatrix(); }
     var T = window.THREE;
     doorNumber = doorNumber === undefined ? 1 : doorNumber;
     if (!S.renderer) { console.error('[WalkthroughEngine] panggil init() sebelum loadProperty().'); return []; }
@@ -1581,7 +1501,6 @@
 
   // Dipanggil saat kembali ke landing page: hentikan render + bebaskan memori GPU.
   Engine.disposeScene = function () {
-    S.zoom = 1; S.zoomTarget = 1; if (S.camera) { S.camera.zoom = 1; S.camera.updateProjectionMatrix(); }
     S.active = false;
     pauseLoop();
     clearProperty();
