@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -13,11 +13,16 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div id="scroll-progress-top" aria-hidden="true"></div>
+  <canvas id="ambient-starfield" aria-hidden="true"></canvas>
 <!--
-  KONTRAK DOM (untuk walkthrough-engine.js dan app-ui.js)
+  KONTRAK DOM v2.0
 
-  Landing : #landing-view #admin-open-btn #hero-owner-name #hero-creator-note
-            #stat-total #stat-available #filter-bar [data-filter] #map-container #property-grid
+  Global  : #scroll-progress-top #ambient-starfield
+  Landing : #landing-view #theme-toggle-btn (.theme-icon-sun .theme-icon-moon)
+            #bento-overview #hero-owner-name #secret-owner-trigger #hero-creator-note
+            #hero-explore-btn #hero-wa-btn #stat-total[data-count] #stat-available[data-count]
+            #map-container #units #filter-bar [data-filter] #property-grid
   Tur 3D  : #walkthrough-view #three-canvas-container #scroll-track #btn-back #hud-property-name
             #scroll-percent #progress-bar #room-label #room-detail #door-selector [data-door]
             #scroll-hint #cta-card #cta-title #cta-price #cta-status #cta-whatsapp #walkthrough-error
@@ -25,11 +30,11 @@
             #admin-login-error #admin-panel #admin-wa-input #admin-pin-new #admin-property-list
             #admin-save-btn #admin-export-btn #admin-reset-btn #admin-export-output #admin-status
 
-  Tampil/sembunyi elemen : atribut "hidden".
-  Kelas untuk render JS  : .property-card .card-head .card-title .card-meta .card-summary .card-price
-                           .card-actions .badge.badge-available .badge.badge-occupied .door-list
-                           .door-chip(.available|.occupied) .btn .btn-primary .btn-ghost
-                           .filter-btn.is-active .door-btn.is-active .admin-row .switch
+  Kelas Bento    : .bento-grid .bento-tile .tile-hero .tile-stat .tile-total .tile-available
+                   .tile-map .live-dot .hero-actions [data-reveal] [data-tilt] [data-parallax]
+  Kelas Marquee  : .marquee-section .marquee-row[data-direction="ltr|rtl"] .marquee-track .marquee-group
+  Tema           : atribut data-theme="dark|light" pada <html>
+  Tampil/sembunyi: atribut "hidden"
 -->
 
   <main id="landing-view">
@@ -38,36 +43,83 @@
         <span class="brand-mark" aria-hidden="true">DP</span>
         <span class="brand-text">Kontrakan Deni Priatno</span>
       </div>
-      <button type="button" id="admin-open-btn" class="btn btn-ghost">Admin</button>
+      <button type="button" id="theme-toggle-btn" class="btn btn-ghost theme-toggle" aria-label="Ganti tema gelap atau terang">
+        <svg class="theme-icon-sun" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+          <circle cx="12" cy="12" r="4"></circle>
+          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"></path>
+        </svg>
+        <svg class="theme-icon-moon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"></path>
+        </svg>
+      </button>
     </header>
 
-    <section class="hero">
-      <p class="eyebrow">Tur Virtual 3D • Karawang &amp; Banjar</p>
-      <h1>Kontrakan milik <span id="hero-owner-name">Bapak Deni Priatno</span></h1>
-      <p id="hero-creator-note" class="hero-note">Website resmi informasi &amp; tur virtual 3D kontrakan milik Bapak Deni Priatno. Dibuat oleh putranya untuk memudahkan calon penyewa melihat langsung tata ruang, lingkungan, dan ketersediaan unit secara transparan.</p>
-      <div class="stats">
-        <div class="stat"><strong id="stat-total">5</strong><span>Properti</span></div>
-        <div class="stat"><strong id="stat-available">-</strong><span>Siap Huni</span></div>
+    <section id="bento-overview" class="bento-grid" aria-label="Ringkasan kontrakan">
+      <article class="bento-tile tile-hero" data-reveal data-parallax>
+        <p class="eyebrow">TUR VIRTUAL 3D • KARAWANG &amp; BANJAR</p>
+        <h1>Kontrakan milik <span id="hero-owner-name"><span id="secret-owner-trigger" role="button" tabindex="0">Bapak Deni Priatno</span></span></h1>
+        <p id="hero-creator-note" class="hero-note">Website resmi informasi &amp; tur virtual 3D kontrakan milik Bapak Deni Priatno. Dibuat oleh putranya untuk memudahkan calon penyewa melihat langsung tata ruang, lingkungan, dan ketersediaan unit secara transparan.</p>
+        <div class="hero-actions">
+          <a id="hero-explore-btn" class="btn btn-primary" href="#units">Jelajahi Unit</a>
+          <a id="hero-wa-btn" class="btn btn-ghost" href="https://wa.me/6281200000000" target="_blank" rel="noopener noreferrer">Tanya Pemilik (WA)</a>
+        </div>
+      </article>
+
+      <article class="bento-tile tile-stat tile-total" data-reveal data-tilt>
+        <strong id="stat-total" data-count="5">5</strong>
+        <span>Total Properti</span>
+      </article>
+
+      <article class="bento-tile tile-stat tile-available" data-reveal data-tilt>
+        <i class="live-dot" aria-hidden="true"></i>
+        <strong id="stat-available" data-count="0">-</strong>
+        <span>Unit Siap Huni</span>
+      </article>
+
+      <article class="bento-tile tile-map" data-reveal>
+        <h2>Peta Lokasi</h2>
+        <div id="map-container" role="region" aria-label="Peta lokasi kontrakan"></div>
+        <p class="hint">Konfirmasi titik lokasi yang tepat lewat WhatsApp sebelum survei.</p>
+      </article>
+    </section>
+
+    <section class="marquee-section" aria-hidden="true">
+      <div class="marquee-row" data-direction="ltr">
+        <div class="marquee-track">
+          <div class="marquee-group">
+            <span>DENI PRIATNO • PEMILIK KONTRAKAN &amp; HUNIAN KARAWANG – BANJAR • TUR VIRTUAL 3D INTERAKTIF • </span>
+            <span>DENI PRIATNO • PEMILIK KONTRAKAN &amp; HUNIAN KARAWANG – BANJAR • TUR VIRTUAL 3D INTERAKTIF • </span>
+          </div>
+          <div class="marquee-group">
+            <span>DENI PRIATNO • PEMILIK KONTRAKAN &amp; HUNIAN KARAWANG – BANJAR • TUR VIRTUAL 3D INTERAKTIF • </span>
+            <span>DENI PRIATNO • PEMILIK KONTRAKAN &amp; HUNIAN KARAWANG – BANJAR • TUR VIRTUAL 3D INTERAKTIF • </span>
+          </div>
+        </div>
+      </div>
+      <div class="marquee-row" data-direction="rtl">
+        <div class="marquee-track">
+          <div class="marquee-group">
+            <span>SURVEI VIRTUAL 360° DARI HP • TANPA PERANTARA • RUMAH SATUAN &amp; KONTRAKAN PETAKAN 4 PINTU • </span>
+            <span>SURVEI VIRTUAL 360° DARI HP • TANPA PERANTARA • RUMAH SATUAN &amp; KONTRAKAN PETAKAN 4 PINTU • </span>
+          </div>
+          <div class="marquee-group">
+            <span>SURVEI VIRTUAL 360° DARI HP • TANPA PERANTARA • RUMAH SATUAN &amp; KONTRAKAN PETAKAN 4 PINTU • </span>
+            <span>SURVEI VIRTUAL 360° DARI HP • TANPA PERANTARA • RUMAH SATUAN &amp; KONTRAKAN PETAKAN 4 PINTU • </span>
+          </div>
+        </div>
       </div>
     </section>
 
-    <nav id="filter-bar" class="filter-bar" aria-label="Filter properti">
-      <button type="button" class="filter-btn is-active" data-filter="all">Semua</button>
-      <button type="button" class="filter-btn" data-filter="available">Kosong</button>
-      <button type="button" class="filter-btn" data-filter="occupied">Terisi</button>
-      <button type="button" class="filter-btn" data-filter="rumah">Rumah</button>
-      <button type="button" class="filter-btn" data-filter="petakan">Petakan</button>
-    </nav>
-
-    <section class="section">
-      <h2>Peta Lokasi</h2>
-      <div id="map-container" role="region" aria-label="Peta lokasi kontrakan"></div>
-      <p class="hint">Konfirmasi titik lokasi yang tepat lewat WhatsApp sebelum survei.</p>
-    </section>
-
-    <section class="section">
+    <section id="units" class="section">
       <h2>Pilih Unit</h2>
-      <div id="property-grid" class="property-grid" aria-live="polite"></div>
+      <nav id="filter-bar" class="filter-bar" aria-label="Filter properti">
+        <button type="button" class="filter-btn is-active" data-filter="all">Semua</button>
+        <button type="button" class="filter-btn" data-filter="available">Kosong</button>
+        <button type="button" class="filter-btn" data-filter="occupied">Terisi</button>
+        <button type="button" class="filter-btn" data-filter="rumah">Rumah</button>
+        <button type="button" class="filter-btn" data-filter="petakan">Petakan</button>
+      </nav>
+      <div id="property-grid" class="property-grid bento-units" aria-live="polite"></div>
       <noscript><p class="hint">Aktifkan JavaScript untuk melihat daftar unit.</p></noscript>
     </section>
 
@@ -149,6 +201,9 @@
   <script src="scene-kosambi-banjar.js"></script>
   <script src="scene-petakan.js"></script>
   <script src="walkthrough-engine.js"></script>
+  <script src="admin-security.js"></script>
+  <script src="ambient-bg.js"></script>
+  <script src="motion-engine.js"></script>
   <script src="app-ui.js"></script>
 </body>
 </html>

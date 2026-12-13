@@ -6,6 +6,11 @@
  * Catatan: perubahan lewat menu Admin hanya tersimpan di browser yang dipakai (localStorage).
  * Agar berlaku untuk semua pengunjung, ubah DEFAULT_CONFIG di file ini lalu push ulang.
  * PIN admin berada di sisi klien, jadi hanya pembatas tampilan, bukan pengaman data.
+ *
+ * v2.0:
+ *  - adminPinHash : SHA-256 (64 heksadesimal) dari PIN. Jika terisi, adminPin diabaikan (null).
+ *                   Buat dengan Vault3D.AdminSecurity.hashPin('PIN-baru').
+ *  - themeDefault : "dark" atau "light".
  */
 (function (window) {
   'use strict';
@@ -18,6 +23,8 @@
     creatorNote: "Website resmi informasi & tur virtual 3D kontrakan milik Bapak Deni Priatno. Dibuat oleh putranya untuk memudahkan calon penyewa melihat langsung tata ruang, lingkungan, dan ketersediaan unit secara transparan.",
     whatsappNumber: "6281200000000",
     adminPin: "1234",
+    adminPinHash: "",
+    themeDefault: "dark",
     properties: [
       {
         id: "palem-kondang-asri",
@@ -113,6 +120,7 @@
   };
 
   var STORAGE_KEY = 'vault3d.kontrakan.config.v1';
+  var FACTORY_PIN = '1234';
   var memoryConfig = null;
   var storageBroken = false;
 
@@ -131,15 +139,37 @@
     return /^62\d{8,13}$/.test(digits) ? digits : '';
   }
 
+  function normalizeHash(value) {
+    var hex = typeof value === 'string' ? value.trim().toLowerCase() : '';
+    return /^[0-9a-f]{64}$/.test(hex) ? hex : '';
+  }
+
+  /* Bila hash aktif, PIN teks biasa dimatikan agar PIN lama tidak ikut berlaku. */
+  function sealPin(config) {
+    config.adminPinHash = normalizeHash(config.adminPinHash);
+    if (config.adminPinHash) config.adminPin = null;
+    return config;
+  }
+
   /* Menimpa hanya field yang boleh diedit dan valid. Struktur denah tetap dari base. */
   function merge(base, patch) {
-    var result = clone(base);
+    var result = sealPin(clone(base));
     if (!patch || typeof patch !== 'object') return result;
 
     if (isText(patch.ownerName)) result.ownerName = patch.ownerName.trim();
     if (isText(patch.creatorNote)) result.creatorNote = patch.creatorNote.trim();
     if (normalizePhone(patch.whatsappNumber)) result.whatsappNumber = normalizePhone(patch.whatsappNumber);
-    if (isText(patch.adminPin) && patch.adminPin.trim().length >= 4) result.adminPin = patch.adminPin.trim();
+    /* Hash menang atas PIN teks. PIN teks baru (selain bawaan) menghapus hash lama. */
+    if (normalizeHash(patch.adminPinHash)) {
+      result.adminPinHash = normalizeHash(patch.adminPinHash);
+      result.adminPin = null;
+    } else if (isText(patch.adminPin) && patch.adminPin.trim().length >= 4) {
+      if (!result.adminPinHash || patch.adminPin.trim() !== FACTORY_PIN) {
+        result.adminPin = patch.adminPin.trim();
+        result.adminPinHash = '';
+      }
+    }
+    if (patch.themeDefault === 'dark' || patch.themeDefault === 'light') result.themeDefault = patch.themeDefault;
 
     if (!Array.isArray(patch.properties)) return result;
 
@@ -209,15 +239,16 @@
     } catch (error) {
       storageBroken = true;
     }
-    var defaults = clone(Vault3D.DEFAULT_CONFIG);
+    var defaults = merge(Vault3D.DEFAULT_CONFIG, null);
     emitChange(defaults);
     return defaults;
   }
 
-  /* PIN sengaja tidak ikut diekspor. */
+  /* PIN dan hash PIN sengaja tidak ikut diekspor (hash PIN pendek mudah ditebak). */
   function exportJson() {
     var data = getConfig();
     delete data.adminPin;
+    delete data.adminPinHash;
     return JSON.stringify(data, null, 2);
   }
 
