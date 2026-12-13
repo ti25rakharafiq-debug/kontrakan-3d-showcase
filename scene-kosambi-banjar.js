@@ -306,146 +306,44 @@
     K.cyl(g, 0.07, 0.07, 0.008, steel, 3.3, 0.018, -10.2);
   }
 
-  function lights(T, K, g) {
-    var modern = parseInt(T.REVISION, 10) >= 155;
-    g.add(new T.HemisphereLight(0xdcefff, 0x8a7a66, modern ? 1.25 : 0.6));
-    var sun = new T.DirectionalLight(0xfff1d6, modern ? 1.9 : 0.8);
-    sun.position.set(7, 12, 9);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    var c = sun.shadow.camera;
-    c.left = -14; c.right = 14; c.top = 14; c.bottom = -14; c.far = 45;
-    sun.shadow.bias = -0.0005;
-    g.add(sun);
-    // [x, z, warna, intensitas]
-    [[1.7, -3.0, 0xffe2bd, 9], [-2.7, -2.0, 0xffdcae, 6], [-2.7, -6.0, 0xffdcae, 6],
-     [0.6, -9.2, 0xfff0d8, 8], [3.25, -10.0, 0xeaf6ff, 5]].forEach(function (l) {
-      var p = new T.PointLight(l[2], modern ? l[3] : l[3] * 0.09, 8);
-      p.position.set(l[0], 2.6, l[1]);
-      g.add(p);
+  function getInteriorLights() {
+    return [
+      { x: 1.7, y: 2.6, z: -3.0, color: 0xffe2bd, intensity: 1.1, distance: 8 },
+      { x: -2.7, y: 2.6, z: -2.0, color: 0xffdcae, intensity: 0.95, distance: 7 },
+      { x: -2.7, y: 2.6, z: -6.0, color: 0xffdcae, intensity: 0.95, distance: 7 },
+      { x: 0.6, y: 2.6, z: -9.2, color: 0xfff0d8, intensity: 1.0, distance: 8 },
+      { x: 3.25, y: 2.6, z: -10.0, color: 0xeaf6ff, intensity: 0.85, distance: 6 }
+    ];
+  }
+
+  function addCeilingBulbs(K, g) {
+    [[1.7, -3.0], [-2.7, -2.0], [-2.7, -6.0], [0.6, -9.2], [3.25, -10.0]].forEach(function (l) {
       K.cyl(g, 0.2, 0.24, 0.06, K.glow(0xfff4dc), l[0], H - 0.04, l[1]).castShadow = false;
     });
   }
 
-  function exterior(T, K, g, s) {
-    var sky = new T.Mesh(new T.SphereGeometry(70, 24, 16), new T.MeshBasicMaterial({ color: s.sky, side: T.BackSide, fog: false }));
-    g.add(sky);
-    K.box(g, 80, 0.1, 80, 0x6f9b55, 0, -0.17, 0);
-
-    // Atap pelana bergenteng
-    var roof = K.tex("roof", s.roof, s.roofLine, 10, 6, 0.7);
-    var ang = Math.atan(1.8 / 6.35), len = Math.sqrt(6.35 * 6.35 + 1.8 * 1.8);
-    K.box(g, 9.8, 0.12, len, roof, 0, 4.06, -2.575).rotation.x = ang;
-    K.box(g, 9.8, 0.12, len, roof, 0, 4.06, -8.925).rotation.x = -ang;
-    K.box(g, 9.9, 0.16, 0.24, s.roofLine, 0, 5.0, -5.75);
-    var tri = new T.Shape();
-    tri.moveTo(0, H); tri.lineTo(11.5, H); tri.lineTo(5.75, 4.9); tri.lineTo(0, H);
-    [-4.5, 4.5].forEach(function (x) {
-      var m = K.mesh(g, new T.ShapeGeometry(tri), K.mat(s.facade, { side: T.DoubleSide }), x, 0, 0);
-      m.rotation.y = Math.PI / 2;
-    });
-
-    // Teras, pilar, atap teras
-    K.box(g, 5.0, 0.1, 2.4, K.tex("tile", s.porch, 0x8d8378, 7, 4, 0.3), 1.3, -0.04, 1.27);
-    K.box(g, 4.6, 0.09, 2.55, roof, 1.3, 2.78, 1.22).rotation.x = Math.atan(0.35 / 2.4);
-    [-0.6, 3.2].forEach(function (x) {
-      K.box(g, 0.34, 0.5, 0.34, s.plinth, x, 0.25, 2.2);
-      K.cyl(g, 0.11, 0.13, 2.15, s.pillar, x, 1.55, 2.2);
-      K.box(g, 0.32, 0.1, 0.32, s.pillar, x, 2.62, 2.2);
-    });
-    // Plin batu alam (tidak menutup pintu)
-    var stone = K.tex("paving", s.plinth, 0x4c4742, 4, 1, 0.9);
-    K.box(g, 4.95, 0.55, 0.05, stone, -2.025, 0.275, 0.095);
-    K.box(g, 2.95, 0.55, 0.05, stone, 3.025, 0.275, 0.095);
-    K.plant(g, -0.2, 0.55, 1);
-    K.plant(g, 2.0, 0.5, 0.9);
-    K.plant(g, -1.5, 0.8, 1.3);
-    K.plant(g, 4.1, 0.8, 1.2);
-    K.box(g, 0.18, 0.26, 0.1, K.glow(0xffd58a), 1.85, 2.0, 0.13);
-  }
-
-  function kosambiStreet(T, K, g) {
-    K.box(g, 40, 0.06, 4.2, 0x4b4e52, 0, -0.09, 9.4);                      // jalan perumahan Kosambi
-    for (var x = -18; x <= 18; x += 3) K.box(g, 1.3, 0.008, 0.12, 0xf1ead0, x, -0.055, 9.4);
-    K.box(g, 40, 0.14, 0.25, 0xbfbab0, 0, -0.05, 7.15);                    // kanstin
-    K.box(g, 40, 0.01, 0.4, 0x343b3d, 0, -0.11, 6.8);                      // selokan
-    K.box(g, 3.2, 0.06, 4.4, K.tex("tile", 0xb8b2a6, 0x7d776d, 4, 6), 1.6, -0.09, 4.8);
-    [-10.5, 10.5].forEach(function (nx, i) {                               // rumah tetangga
-      K.box(g, 6, 2.8, 6, i ? 0xc9dbe6 : 0xead7c3, nx, 1.4, -3);
-      K.box(g, 6.5, 0.25, 6.5, 0x8c4a3a, nx, 2.95, -3);
-      K.box(g, 1.0, 2.1, 0.05, 0x6b452c, nx - 1.2, 1.05, 0.03);
-      K.box(g, 1.8, 1.1, 0.05, 0x7fa9bd, nx + 1.1, 1.5, 0.03);
-    });
-    K.cyl(g, 0.06, 0.09, 4.2, 0x6c7378, -5.6, 2.1, 6.4);                   // lampu jalan
-    K.box(g, 0.7, 0.08, 0.14, 0x6c7378, -5.3, 4.2, 6.4);
-    K.ball(g, 0.12, K.glow(0xfff0b8), -5.0, 4.12, 6.4);
-    K.tree(g, -6.2, 2.5, 0.9);
-    K.tree(g, 6.5, 3.5, 0.8);
-  }
-
-  function banjarYard(T, K, g) {
-    K.box(g, 9.6, 0.06, 5.6, K.tex("paving", 0x9d958a, 0x5f594f, 8, 6, 0.9), 0.4, -0.09, 5.2);
-    [[-4.4, 0.3], [3.7, 5.4]].forEach(function (f) {                       // pagar rendah, celah gerbang
-      var w = f[1] - f[0], mid = (f[0] + f[1]) / 2;
-      K.box(g, w, 0.55, 0.18, 0xd9b877, mid, 0.2, 7.4);
-      for (var x = f[0] + 0.15; x < f[1]; x += 0.3) K.box(g, 0.05, 0.5, 0.05, 0x4b3526, x, 0.72, 7.4);
-    });
-    [0.3, 3.7].forEach(function (x) { K.box(g, 0.32, 1.2, 0.32, 0xb8895a, x, 0.52, 7.4); });
-    // Jalan Nasional di kejauhan (sisi kiri)
-    K.box(g, 5.5, 0.06, 60, 0x3f4246, -15, -0.09, -4);
-    for (var z = -32; z <= 24; z += 3.5) K.box(g, 0.14, 0.008, 1.7, 0xf4d03f, -15, -0.055, z);
-    for (var p = -28; p <= 20; p += 2) K.box(g, 0.1, 0.7, 0.1, 0x8d969c, -11.8, 0.23, p);
-    K.box(g, 0.07, 0.24, 50, K.mat(0xc7ced3, { metalness: 0.7, roughness: 0.35 }), -11.72, 0.55, -4);
-    [-24, -17, -10, -3, 4, 11].forEach(function (tz, i) {
-      K.tree(g, -19 - (i % 2), tz, 1.3);
-      K.tree(g, -9.6, tz + 3, 0.75);
-    });
-    [-8, -2, 4].forEach(function (x, i) { K.tree(g, x, -17 - i, 1.5); });
-    K.cyl(g, 0.05, 0.05, 2.4, 0x90979c, -11.2, 1.2, 3);
-    var board = K.box(g, 2.0, 0.6, 0.06, 0x1f7a4a, -11.2, 2.5, 3);
-    if (typeof document !== "undefined") {
-      var c = document.createElement("canvas");
-      c.width = 512; c.height = 154;
-      var x2 = c.getContext("2d");
-      x2.fillStyle = "#1f7a4a"; x2.fillRect(0, 0, 512, 154);
-      x2.fillStyle = "#ffffff"; x2.font = "bold 46px sans-serif"; x2.textAlign = "center";
-      x2.fillText("JALAN NASIONAL", 256, 64);
-      x2.fillText("BANJAR - JATENG", 256, 124);
-      var sign = new T.CanvasTexture(c);
-      if ("colorSpace" in sign) sign.colorSpace = T.SRGBColorSpace;
-      var face = new T.Mesh(new T.PlaneGeometry(1.96, 0.58), new T.MeshBasicMaterial({ map: sign }));
-      face.position.set(0, 0, 0.035);
-      board.add(face);
-    }
-    // Lubang angin klasik di atas jendela
-    [-2.75, 3.0].forEach(function (x) {
-      for (var i = 0; i < 5; i++) K.box(g, 0.16, 0.24, 0.05, 0x6b4128, x - 0.44 + i * 0.22, 2.5, 0.09);
-    });
-    K.box(g, 9.1, 0.12, 0.06, 0x8a5a36, 0, 2.9, 0.1);                      // lis profil
-  }
-
-  // [progress, posX, posZ, lihatX, lihatY, lihatZ] - tinggi mata 1.55 m
+  // [pct (0-100), posX, posZ, lihatX, lihatY, lihatZ, interior]
   var INSIDE = [
-    [0.20, 1.0, 1.3, 1.0, 1.35, -2.0],
-    [0.24, 1.0, -0.4, 1.8, 1.3, -4.0],
-    [0.30, 1.1, -1.5, 3.8, 0.8, -4.2],
-    [0.37, 1.1, -2.2, 3.9, 0.8, -4.3],
-    [0.42, 0.6, -2.55, -1.0, 1.2, -2.8],
-    [0.46, -0.4, -2.6, -3.0, 0.9, -2.0],
-    [0.51, -1.6, -2.5, -3.8, 0.7, -1.4],
-    [0.54, -1.5, -2.6, -3.6, 0.9, -3.4],
-    [0.57, -0.2, -2.65, -1.2, 1.3, -5.0],
-    [0.60, -0.1, -5.5, -2.0, 1.1, -5.7],
-    [0.63, -0.6, -5.6, -3.4, 0.8, -6.3],
-    [0.66, -1.7, -5.6, -3.8, 0.7, -6.7],
-    [0.68, -0.4, -5.6, -0.4, 1.3, -9.0],
-    [0.73, 0.4, -7.0, 0.7, 1.0, -11.3],
-    [0.79, 0.6, -8.6, 0.9, 0.9, -11.3],
-    [0.84, 1.3, -8.0, 0.3, 0.9, -11.2],
-    [0.88, 2.95, -7.7, 3.0, 1.1, -9.8],
-    [0.92, 2.98, -8.6, 3.4, 0.8, -10.9],
-    [0.96, 3.0, -9.4, 3.9, 0.5, -11.1],
-    [1.00, 3.0, -9.5, 2.4, 0.6, -11.1]
+    [20, 1.0, 1.3, 1.0, 1.35, -2.0, true],
+    [24, 1.0, -0.4, 1.8, 1.3, -4.0, true],
+    [30, 1.1, -1.5, 3.8, 0.8, -4.2, true],
+    [37, 1.1, -2.2, 3.9, 0.8, -4.3, true],
+    [42, 0.6, -2.55, -1.0, 1.2, -2.8, true],
+    [46, -0.4, -2.6, -3.0, 0.9, -2.0, true],
+    [51, -1.6, -2.5, -3.8, 0.7, -1.4, true],
+    [54, -1.5, -2.6, -3.6, 0.9, -3.4, true],
+    [57, -0.2, -2.65, -1.2, 1.3, -5.0, true],
+    [60, -0.1, -5.5, -2.0, 1.1, -5.7, true],
+    [63, -0.6, -5.6, -3.4, 0.8, -6.3, true],
+    [66, -1.7, -5.6, -3.8, 0.7, -6.7, true],
+    [68, -0.4, -5.6, -0.4, 1.3, -9.0, true],
+    [73, 0.4, -7.0, 0.7, 1.0, -11.3, true],
+    [79, 0.6, -8.6, 0.9, 0.9, -11.3, true],
+    [84, 1.3, -8.0, 0.3, 0.9, -11.2, true],
+    [88, 2.95, -7.7, 3.0, 1.1, -9.8, true],
+    [92, 2.98, -8.6, 3.4, 0.8, -10.9, true],
+    [96, 3.0, -9.4, 3.9, 0.5, -11.1, true],
+    [100, 3.0, -9.5, 2.4, 0.6, -11.1, true]
   ];
 
   function build(style, approach, decorate) {
@@ -459,27 +357,30 @@
       exterior(T, K, group, style);
       decorate(T, K, group);
       interior(K, group, style);
-      lights(T, K, group);
+      addCeilingBulbs(K, group);
 
       var main = K.door(group, 0.5, 0, 1.0, 0, style.door);
       var door = {
-        name: "pintu-utama", pivot: main, object: main, mesh: main, axis: "y",
-        openAt: 0.18, start: 0.18, end: 0.205,
-        closedAngle: 0, openAngle: 1.65, targetAngle: 1.65, targetRotation: 1.65,
-        update: function (progress) {
-          var t = Math.min(1, Math.max(0, (progress - 0.18) / 0.025));
-          main.rotation.y = 1.65 * t * t * (3 - 2 * t);
-        }
+        name: "pintu-utama",
+        pivot: main,
+        openAngle: 1.65,
+        triggerPct: 17.5,
+        range: 3.5
       };
       main.userData.door = door;
 
       var waypoints = approach.concat(INSIDE).map(function (w) {
         var pos = new T.Vector3(w[1], 1.55, w[2]);
         var look = new T.Vector3(w[3], w[4], w[5]);
-        return { progress: w[0], scroll: w[0], t: w[0], pos: pos, position: pos, target: look, lookAt: look };
+        return { pct: w[0], pos: pos, lookAt: look, interior: !!w[6] };
       });
 
-      return { group: group, waypoints: waypoints, doorsToAnimate: [door] };
+      return {
+        group: group,
+        waypoints: waypoints,
+        doorsToAnimate: [door],
+        interiorLights: getInteriorLights()
+      };
     };
   }
 
@@ -489,9 +390,9 @@
     curtain: 0xd8c3a5, sofa: 0x5d7389, cushion: 0x7990a6, rug: 0xc9b79c, cover1: 0x6f9fb8,
     cover2: 0xc98a8a, bath: 0x9fd0d6, sky: 0xbfe1f6
   }, [
-    [0.00, 3.8, 11.0, 0.0, 1.8, -1.0],
-    [0.08, 2.4, 7.4, 0.6, 1.5, 0.0],
-    [0.16, 1.0, 3.4, 1.0, 1.3, 0.0]
+    [0, 3.8, 11.0, 0.0, 1.8, -1.0, false],
+    [8, 2.4, 7.4, 0.6, 1.5, 0.0, false],
+    [16, 1.0, 3.4, 1.0, 1.3, 0.0, false]
   ], kosambiStreet);
 
   V3D.SceneBuilders["rumah-banjar-ciamis"] = build({
@@ -500,8 +401,8 @@
     curtain: 0x9c6b4a, sofa: 0x7a5640, cushion: 0xd9b36c, rug: 0x9e5b45, cover1: 0x7c9a6a,
     cover2: 0xc59a4a, bath: 0xa8cbb0, sky: 0xcbe4f2
   }, [
-    [0.00, 6.2, 11.2, -2.0, 1.7, -1.0],
-    [0.08, 2.2, 7.6, -0.4, 1.5, 0.0],
-    [0.16, 1.0, 3.4, 1.0, 1.3, 0.0]
+    [0, 6.2, 11.2, -2.0, 1.7, -1.0, false],
+    [8, 2.2, 7.6, -0.4, 1.5, 0.0, false],
+    [16, 1.0, 3.4, 1.0, 1.3, 0.0, false]
   ], banjarYard);
 })();

@@ -1,9 +1,6 @@
 /* ============================================================================
  * ambient-bg.js — window.Vault3D.AmbientBg
- * Starfield 3 lapis + aurora lembut di belakang UI (Canvas 2D, maks. 60fps).
- * Mandiri: membuat #ambient-starfield bila belum ada, mengikuti
- * <html data-theme="dark|light">, dan jeda otomatis saat #walkthrough-view tampil.
- * API: init(), destroy(), setTheme('dark'|'light'), pause(), resume(), isRunning()
+ * Starfield 3 lapis + aurora lembut (tahan zoom, situs desktop, & reduced-motion)
  * ========================================================================== */
 (function (window, document) {
   'use strict';
@@ -14,11 +11,12 @@
   const CANVAS_ID = 'ambient-starfield';
   const TOUR_ID = 'walkthrough-view';
   const FRAME_MS = 1000 / 60;
+  const REDUCED_FRAME_MS = 1000 / 24;
   const MAX_DPR = 2;
+  const MAX_PARTICLES = 110;
   const MARGIN = 40;
-  const CORE = 0.16; // porsi inti terang di dalam sprite bintang
+  const CORE = 0.16;
 
-  // Urutan: far, mid, near
   const LAYERS = [
     { share: 0.50, radius: [0.5, 0.9], depth: 0.25, shift: 8, drift: 3 },
     { share: 0.32, radius: [0.8, 1.4], depth: 0.55, shift: 18, drift: 6 },
@@ -40,9 +38,9 @@
 
   const S = {
     canvas: null, ctx: null, ownsCanvas: false,
-    width: 0, height: 0, dpr: 1,
+    width: 0, height: 0, dpr: 1, activeCount: MAX_PARTICLES,
     particles: [], theme: 'dark', starSprites: [], auroraSprites: [],
-    raf: 0, lastDraw: 0, nextDue: 0, time: 0,
+    raf: 0, lastDraw: 0, time: 0,
     pointer: { x: 0, y: 0, targetX: 0, targetY: 0 },
     lastScrollY: 0, velocity: 0,
     manualPause: false, tourOpen: false, reducedMotion: null,
@@ -58,7 +56,6 @@
   const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(',');
   const readTheme = () => (document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
 
-  /* Gradien dirender sekali ke offscreen canvas, jauh lebih ringan daripada shadowBlur. */
   function makeSprite(size, rgb, stops) {
     const c = document.createElement('canvas');
     c.width = c.height = size;
@@ -89,14 +86,14 @@
     LAYERS.forEach((layer, index) => {
       for (let i = 0; i < counts[index]; i++) {
         S.particles.push({
-          x: random(0, S.width),
-          y: random(0, S.height),
+          x: random(0, Math.max(320, S.width)),
+          y: random(0, Math.max(480, S.height)),
           vx: random(-layer.drift, layer.drift),
           vy: random(-layer.drift, -layer.drift * 0.3),
           r: random(layer.radius[0], layer.radius[1]),
           depth: layer.depth,
           shift: layer.shift,
-          color: Math.floor(Math.random() * THEMES.dark.colors.length),
+          color: Math.floor(Math.random() * THEMES[S.theme].colors.length),
           phase: random(0, Math.PI * 2),
           speed: random(0.6, 2.2)
         });
@@ -106,36 +103,42 @@
 
   function resize() {
     if (!S.ctx) return;
-    const w = window.innerWidth;
-    let h = window.innerHeight;
+    const w = document.documentElement.clientWidth || window.innerWidth;
+    const h = document.documentElement.clientHeight || window.innerHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
     if (!w || !h) return;
 
-    let scaleX = S.width ? w / S.width : 1;
-    let scaleY = S.height ? h / S.height : 1;
+    if (w === S.width && dpr === S.dpr && Math.abs(h - S.height) < 120) return;
 
-    // Address bar HP muncul/hilang: jangan geser bintang.
-    if (w === S.width && dpr === S.dpr && Math.abs(h - S.height) < 160) {
-      if (h <= S.height) return;
-      scaleX = scaleY = 1;
-    }
+    const scaleX = S.width ? w / S.width : 1;
+    const scaleY = S.height ? h / S.height : 1;
 
-    S.particles.forEach((p) => { p.x *= scaleX; p.y *= scaleY; });
+    S.particles.forEach((p) => {
+      p.x *= scaleX;
+      p.y *= scaleY;
+    });
+
     S.width = w;
     S.height = h;
     S.dpr = dpr;
+    S.activeCount = w < 768 ? 55 : MAX_PARTICLES;
+
     S.canvas.width = Math.round(w * dpr);
     S.canvas.height = Math.round(h * dpr);
-    S.canvas.style.width = `${w}px`;
-    S.canvas.style.height = `${h}px`;
     S.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const total = w < 768 ? 55 : 110;
-    if (S.particles.length !== total) seedParticles(total);
+    if (!S.particles.length) seedParticles(MAX_PARTICLES);
     if (!S.raf) draw(0);
   }
 
-  function updateMotion(dt) {
+  function updateMotion(dt, reduced) {
+    if (reduced) {
+      S.pointer.x += (0 - S.pointer.x) * 0.1;
+      S.pointer.y += (0 - S.pointer.y) * 0.1;
+      S.velocity = 0;
+      S.lastScrollY = window.scrollY || 0;
+      return;
+    }
     const ease = 1 - Math.exp(-5 * dt);
     S.pointer.x += (S.pointer.targetX - S.pointer.x) * ease;
     S.pointer.y += (S.pointer.targetY - S.pointer.y) * ease;
@@ -143,7 +146,6 @@
     const scrollY = window.scrollY || 0;
     const target = dt > 0 ? clamp((scrollY - S.lastScrollY) / dt, -3000, 3000) : 0;
     S.lastScrollY = scrollY;
-    // Akselerasi cepat, perlambatan lembut.
     const rate = Math.abs(target) > Math.abs(S.velocity) ? 10 : 3.5;
     S.velocity += (target - S.velocity) * (1 - Math.exp(-rate * dt));
   }
@@ -168,13 +170,15 @@
     const ctx = S.ctx;
     if (!ctx || !S.width) return;
     const theme = THEMES[S.theme];
+    const count = Math.min(S.activeCount, S.particles.length);
 
     ctx.clearRect(0, 0, S.width, S.height);
     drawAurora();
     ctx.globalCompositeOperation = theme.blend;
     ctx.lineCap = 'round';
 
-    for (const p of S.particles) {
+    for (let i = 0; i < count; i++) {
+      const p = S.particles[i];
       p.x = wrap(p.x + p.vx * dt, S.width);
       p.y = wrap(p.y + (p.vy - S.velocity * p.depth * 0.12) * dt, S.height);
 
@@ -189,7 +193,7 @@
 
       if (Math.abs(streak) > 1.5) {
         ctx.globalAlpha = alpha * 0.45;
-        ctx.strokeStyle = theme.colors[p.color];
+        ctx.strokeStyle = theme.colors[p.color % theme.colors.length];
         ctx.lineWidth = radius * 1.3;
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -199,7 +203,7 @@
 
       const size = (radius / CORE) * 2;
       ctx.globalAlpha = alpha;
-      ctx.drawImage(S.starSprites[p.color], x - size / 2, y - size / 2, size, size);
+      ctx.drawImage(S.starSprites[p.color % S.starSprites.length], x - size / 2, y - size / 2, size, size);
     }
 
     ctx.globalAlpha = 1;
@@ -208,20 +212,21 @@
 
   function frame(now) {
     S.raf = window.requestAnimationFrame(frame);
-    // Batasi 60fps juga pada layar 90/120Hz.
-    if (now < S.nextDue - 2) return;
-    S.nextDue = Math.max(S.nextDue + FRAME_MS, now + FRAME_MS / 2);
-    const dt = S.lastDraw ? Math.min((now - S.lastDraw) / 1000, 0.05) : 0;
+    const reduced = !!(S.reducedMotion && S.reducedMotion.matches);
+    const minStep = reduced ? REDUCED_FRAME_MS : FRAME_MS;
+    if (S.lastDraw && now - S.lastDraw < minStep - 1.5) return;
+
+    const rawDt = S.lastDraw ? Math.min((now - S.lastDraw) / 1000, 0.05) : 0;
+    const dt = reduced ? rawDt * 0.35 : rawDt;
     S.lastDraw = now;
     S.time += dt;
-    updateMotion(dt);
+    updateMotion(dt, reduced);
     draw(dt);
   }
 
   function start() {
     if (S.raf) return;
     S.lastDraw = 0;
-    S.nextDue = 0;
     S.velocity = 0;
     S.lastScrollY = window.scrollY || 0;
     S.raf = window.requestAnimationFrame(frame);
@@ -232,18 +237,11 @@
     S.raf = 0;
   }
 
-  /* Satu-satunya tempat yang memutuskan canvas berjalan atau berhenti. */
   function sync() {
     if (!S.ctx) return;
     S.canvas.style.visibility = S.tourOpen ? 'hidden' : 'visible';
-    const reduced = S.reducedMotion.matches;
-    if (S.manualPause || S.tourOpen || document.hidden || reduced) {
+    if (S.manualPause || S.tourOpen || document.hidden) {
       stop();
-      if (reduced && !S.tourOpen) {
-        S.velocity = 0;
-        S.pointer.x = S.pointer.y = 0;
-        draw(0);
-      }
     } else {
       start();
     }
@@ -267,15 +265,16 @@
     const options = { passive: true, signal: S.events.signal };
 
     window.addEventListener('pointermove', (e) => {
-      S.pointer.targetX = clamp((e.clientX / window.innerWidth) * 2 - 1, -1, 1);
-      S.pointer.targetY = clamp((e.clientY / window.innerHeight) * 2 - 1, -1, 1);
-    }, options);
-    window.addEventListener('pointerup', (e) => {
-      if (e.pointerType === 'touch') resetPointer();
+      if (e.pointerType && e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
+      S.pointer.targetX = clamp((e.clientX / (S.width || window.innerWidth)) * 2 - 1, -1, 1);
+      S.pointer.targetY = clamp((e.clientY / (S.height || window.innerHeight)) * 2 - 1, -1, 1);
     }, options);
     window.addEventListener('pointercancel', resetPointer, options);
     document.documentElement.addEventListener('pointerleave', resetPointer, options);
     window.addEventListener('resize', resize, options);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', resize, options);
+    }
     document.addEventListener('visibilitychange', sync, options);
     S.reducedMotion.addEventListener('change', sync, options);
 
@@ -310,7 +309,8 @@
 
     canvas.setAttribute('aria-hidden', 'true');
     Object.assign(canvas.style, {
-      position: 'fixed', top: '0', left: '0', zIndex: '0', pointerEvents: 'none', display: 'block'
+      position: 'fixed', top: '0', left: '0', width: '100%', height: '100%',
+      zIndex: '0', pointerEvents: 'none', display: 'block'
     });
 
     S.canvas = canvas;
