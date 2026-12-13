@@ -912,6 +912,7 @@
   var TEX_KEYS = ['map', 'bumpMap', 'roughnessMap', 'normalMap', 'aoMap', 'emissiveMap', 'alphaMap', 'metalnessMap', 'lightMap', 'displacementMap'];
 
   var S = {
+    zoom: 1, zoomTarget: 1, pinchDist: 0,
     renderer: null, scene: null, camera: null, container: null, onProgress: null,
     hemi: null, sun: null, camLight: null, sky: null, envRT: null,
     group: null, extraLights: [], ownedBackground: null,
@@ -1021,6 +1022,16 @@
     container.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;padding:24px;box-sizing:border-box;text-align:center;font:500 15px/1.5 system-ui,sans-serif;color:#e8e8e8;background:#1b1d22;">' + msg + '</div>';
   }
 
+  function isPhoneOrDesktopSite() {
+    var ua = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+    var touch = (navigator.maxTouchPoints || 0) > 0 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    var small = Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 900;
+    return ua || (touch && small);
+  }
+  function touchDist(t) {
+    var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
   function onResize() {
     if (!S.renderer || !S.container) return;
     var w = Math.max(1, S.container.clientWidth || window.innerWidth);
@@ -1028,6 +1039,7 @@
     S.renderer.setSize(w, h, false);
     S.camera.aspect = w / h;
     S.camera.fov = (w / h) < 1 ? 74 : 62;
+    S.camera.zoom = S.zoom;
     S.camera.updateProjectionMatrix();
     S.shadowDirty = true;
   }
@@ -1044,6 +1056,28 @@
     window.addEventListener('orientationchange', onResize);
     document.addEventListener('visibilitychange', onVisibility);
     var cv = S.renderer.domElement;
+    cv.addEventListener('touchstart', function (e) {
+      if (S.active && e.touches && e.touches.length === 2) S.pinchDist = touchDist(e.touches);
+    }, { passive: true });
+    cv.addEventListener('touchmove', function (e) {
+      if (!S.active || !e.touches || e.touches.length !== 2) return;
+      var d = touchDist(e.touches);
+      if (S.pinchDist > 10 && d > 10) {
+        e.preventDefault();
+        var r = d / S.pinchDist;
+        S.pinchDist = d;
+        Engine.setZoom(S.zoomTarget * r);
+      }
+    }, { passive: false });
+    cv.addEventListener('touchend', function (e) {
+      if (!e.touches || e.touches.length < 2) S.pinchDist = 0;
+    }, { passive: true });
+    cv.addEventListener('dblclick', function () { Engine.resetZoom(); });
+    window.addEventListener('wheel', function (e) {
+      if (!S.active || (!e.ctrlKey && !e.metaKey)) return;
+      e.preventDefault();
+      Engine.setZoom(S.zoomTarget * (e.deltaY < 0 ? 1.08 : 0.92));
+    }, { passive: false });
     cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); S.ctxLost = true; pauseLoop(); }, false);
     cv.addEventListener('webglcontextrestored', function () {
       S.ctxLost = false; buildEnv(); S.shadowDirty = true;
@@ -1210,6 +1244,11 @@
     S.walk += (clamp(Math.abs(vel) / 18, 0, 1) - S.walk) * (1 - Math.pow(0.001, dt));
     S.walkPhase += dt * 7.0 * S.walk;
 
+    if (Math.abs(S.zoomTarget - S.zoom) > 0.0005) {
+      S.zoom += (S.zoomTarget - S.zoom) * a;
+      S.camera.zoom = S.zoom;
+      S.camera.updateProjectionMatrix();
+    }
     applyCamera(p, dt, S.time);
     updateDoors(p, dt);
     updateLights(p, dt, a);
@@ -1292,8 +1331,7 @@
       return false;
     }
     S.renderer = renderer; S.container = containerEl;
-    S.isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '') ||
-      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    S.isMobile = isPhoneOrDesktopSite();
 
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
@@ -1346,6 +1384,7 @@
   };
 
   Engine.loadProperty = function (propertyData, doorNumber) {
+    S.zoom = 1; S.zoomTarget = 1; if (S.camera) { S.camera.zoom = 1; S.camera.updateProjectionMatrix(); }
     var T = window.THREE;
     doorNumber = doorNumber === undefined ? 1 : doorNumber;
     if (!S.renderer) { console.error('[WalkthroughEngine] panggil init() sebelum loadProperty().'); return []; }
@@ -1501,6 +1540,7 @@
 
   // Dipanggil saat kembali ke landing page: hentikan render + bebaskan memori GPU.
   Engine.disposeScene = function () {
+    S.zoom = 1; S.zoomTarget = 1; if (S.camera) { S.camera.zoom = 1; S.camera.updateProjectionMatrix(); }
     S.active = false;
     pauseLoop();
     clearProperty();
