@@ -468,25 +468,31 @@
 
       var main = K.door(group, 0.5, 0, 1.0, 0, style.door);
       var door = {
-        name: "pintu-utama", pivot: main, object: main, mesh: main, axis: "y",
-        openAt: 0.18, start: 0.18, end: 0.205,
-        closedAngle: 0, openAngle: 1.65, targetAngle: 1.65, targetRotation: 1.65,
+        name: "pintu-utama", pivot: main, door: main, object: main, mesh: main, axis: "y",
+        triggerPct: 18, range: 2.5, pct: 20.5, startPct: 18, endPct: 20.5,
+        openAt: 18, start: 18, end: 20.5,
+        closedAngle: 0, openAngle: 1.65, targetAngle: 1.65, targetRotation: 1.65, targetRotationY: 1.65,
         update: function (progress) {
-          var t = Math.min(1, Math.max(0, (progress - 0.18) / 0.025));
+          var t = Math.min(1, Math.max(0, (progress - 18) / 2.5));
           main.rotation.y = 1.65 * t * t * (3 - 2 * t);
         }
       };
       main.userData.door = door;
-    a5Run("setupLightingAndSwitches", group, { THREE: T, preset: "kosambi-banjar", id: style.id });
-    a5Run("setupBathroomWaterPhysics", group, { THREE: T, preset: "kosambi", id: style.id });
-    group.userData.kitchenAndDoors = a5Run("setupKitchenAndDoors", group, {
-      THREE: T, profile: style.id, id: style.id, pivots: { "pintu-utama": main }
-    });
+      a5Run("setupLightingAndSwitches", group, { THREE: T, preset: "kosambi-banjar", id: style.id });
+      a5Run("setupBathroomWaterPhysics", group, { THREE: T, preset: "kosambi", id: style.id });
+      group.userData.kitchenAndDoors = a5Run("setupKitchenAndDoors", group, {
+        THREE: T, profile: style.id, id: style.id, pivots: { "pintu-utama": main }
+      });
 
-      var waypoints = approach.concat(INSIDE).map(function (w) {
+      var waypoints = approach.concat(INSIDE).map(function (w, idx) {
         var pos = new T.Vector3(w[1], 1.55, w[2]);
         var look = new T.Vector3(w[3], w[4], w[5]);
-        return { progress: w[0], scroll: w[0], t: w[0], pos: pos, position: pos, target: look, lookAt: look };
+        var pct = Math.round(w[0] * 1000) / 10;  // 0..1 -> 0..100
+        return {
+          pct: pct, progress: pct, scroll: pct, t: w[0],
+          interior: idx >= approach.length,
+          pos: pos, position: pos, target: look, lookAt: look
+        };
       });
 
       return { group: group, waypoints: waypoints, doorsToAnimate: [door] };
