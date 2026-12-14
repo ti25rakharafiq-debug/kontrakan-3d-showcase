@@ -2,6 +2,11 @@
 'use strict';
 window.Vault3D = window.Vault3D || {};
 window.Vault3D.SceneBuilders = window.Vault3D.SceneBuilders || {};
+  const a5Run = (name, scene, cfg) => {
+    const fn = (window.Vault3D && Vault3D[name]) || window[name];
+    if (typeof fn !== "function") return null;
+    try { return fn(scene, cfg); } catch (e) { console.warn("[Akun5] " + name + ": " + e.message); return null; }
+  };
 
 window.Vault3D.SceneBuilders['palem-kondang-asri'] = function (THREE, helpers, propertyData, selectedDoorNumber) {
   const g = new THREE.Group(), V = THREE.Vector3, PI = Math.PI, doorsToAnimate = [];
@@ -319,6 +324,11 @@ window.Vault3D.SceneBuilders['palem-kondang-asri'] = function (THREE, helpers, p
   box(0.6, 0.07, 0.04, mat(0xffffff, 0.3, 0, { emissive: 0xdff1ff, emissiveIntensity: 1 }), -2.5, 2.6, -13.9);
   light(-2.5, 2.4, -12.6, 0xe8f5ff, 0.9);
 
+    a5Run("setupLightingAndSwitches", g, { THREE, preset: "palem-kondang", id: "palem-kondang-asri" });
+    a5Run("setupBathroomWaterPhysics", g, { THREE, preset: "palem", id: "palem-kondang-asri" });
+    g.userData.kitchenAndDoors = a5Run("setupKitchenAndDoors", g, {
+      THREE, profile: "palem-kondang-asri", id: "palem-kondang-asri"
+    });
   g.traverse(o => { if (o.isMesh && o !== sky) { o.castShadow = !o.material.transparent; o.receiveShadow = true; } });
 
   // ---------- camera path: [pct, posX, posZ, lookX, lookY, lookZ] ----------

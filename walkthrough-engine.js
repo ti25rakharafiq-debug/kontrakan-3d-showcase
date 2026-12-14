@@ -25,6 +25,15 @@
  *   }
  *   Posisi boleh berupa array [x,y,z], THREE.Vector3, atau {x,y,z}.
  *
+ * INTERAKSI (window.Vault3D.Interact), daftarkan DI DALAM SceneBuilder:
+ *   var IX = window.Vault3D && window.Vault3D.Interact;
+ *   if (IX) IX.register(mesh, { id, label, group, initialState, onToggle(state), onUpdate(dt, state),
+ *                               onDispose(), statusText(state), maxDistance });
+ *   - initialState boolean (atau {on:boolean}) dibalik otomatis, lalu onToggle menerima nilai baru.
+ *   - onToggle boleh mengembalikan state pengganti (untuk state non-boolean).
+ *   - onUpdate mengembalikan true bila ada objek bergerak (bayangan dihitung ulang).
+ *   - Registry dikosongkan otomatis pada loadProperty() dan disposeScene().
+ *
  * CATATAN TEKSTUR: gunakan H.makeMaterial(tex) + H.makeBox / H.makePlane (UV berskala meter,
  * repeat tetap 1,1). Untuk geometri kustom gunakan H.fitRepeat(tex, lebarMeter, tinggiMeter).
  * ========================================================================== */
@@ -917,6 +926,7 @@
     hemi: null, sun: null, camLight: null, sky: null, envRT: null,
     group: null, extraLights: [], ownedBackground: null,
     raf: 0, running: false, active: false, ctxLost: false,
+    nextT: 0, shadowUntil: 0, sizeKey: '',
     lastT: 0, time: 0, target: 0, current: 0, prev: 0, walk: 0, walkPhase: 0, indoor: 0,
     waypoints: [], ctrlPcts: [], ctrlIndoor: [], posCurve: null, lookCurve: null,
     doors: [], onFrame: null, animated: false, shadowDirty: true,
@@ -996,6 +1006,7 @@
   }
 
   function clearProperty() {
+    Interact.clear();
     if (S.group) {
       if (S.scene) S.scene.remove(S.group);
       disposeObject(S.group);
@@ -1032,11 +1043,21 @@
     var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY;
     return Math.sqrt(dx * dx + dy * dy);
   }
+  // DPR dibatasi anggaran piksel: tetap tajam di layar kecil, ringan di "Situs Desktop" HP (viewport ~980px).
+  function pixelRatioFor(w, h) {
+    var budget = !S.isMobile ? 4.2e6 : ((navigator.hardwareConcurrency || 4) <= 4 ? 1.4e6 : 2.2e6);
+    return Math.max(0.75, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(budget / (w * h))));
+  }
   function onResize() {
     if (!S.renderer || !S.container) return;
     var w = Math.max(1, S.container.clientWidth || window.innerWidth);
     var h = Math.max(1, S.container.clientHeight || window.innerHeight);
-    S.renderer.setSize(w, h, false);
+    var ratio = pixelRatioFor(w, h), key = w + 'x' + h + '@' + ratio.toFixed(3);
+    if (key !== S.sizeKey) {   // hindari realokasi buffer saat address bar HP memicu resize berulang
+      S.sizeKey = key;
+      S.renderer.setPixelRatio(ratio);
+      S.renderer.setSize(w, h, false);
+    }
     S.camera.aspect = w / h;
     S.camera.fov = (w / h) < 1 ? 74 : 62;
     S.camera.zoom = S.zoom;
@@ -1047,6 +1068,12 @@
   function onVisibility() {
     if (document.hidden) pauseLoop();
     else if (S.active && !S.ctxLost) startLoop();
+  }
+
+  function onZoomWheel(e) {
+    if (!S.active || (!e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault();
+    Engine.setZoom(S.zoomTarget * (e.deltaY < 0 ? 1.08 : 0.92));
   }
 
   function bindGlobalEvents() {
@@ -1073,11 +1100,7 @@
       if (!e.touches || e.touches.length < 2) S.pinchDist = 0;
     }, { passive: true });
     cv.addEventListener('dblclick', function () { Engine.resetZoom(); });
-    window.addEventListener('wheel', function (e) {
-      if (!S.active || (!e.ctrlKey && !e.metaKey)) return;
-      e.preventDefault();
-      Engine.setZoom(S.zoomTarget * (e.deltaY < 0 ? 1.08 : 0.92));
-    }, { passive: false });
+    window.addEventListener('wheel', onZoomWheel, { passive: false });
     cv.addEventListener('webglcontextlost', function (e) { e.preventDefault(); S.ctxLost = true; pauseLoop(); }, false);
     cv.addEventListener('webglcontextrestored', function () {
       S.ctxLost = false; buildEnv(); S.shadowDirty = true;
@@ -1211,6 +1234,7 @@
     var a2 = 1 - Math.pow(1 - 0.12, dt * 60), i, d, tgt, k;
     for (i = 0; i < S.doors.length; i++) {
       d = S.doors[i];
+      if (d.manual) continue;
       k = smoothstep(d.trigger, d.trigger + d.range, p);
       tgt = d.openAngle * k;
       var nv = d.cur + (tgt - d.cur) * a2;
@@ -1233,12 +1257,290 @@
     }
   }
 
+  /* ------------------------------------------------------------------------
+   * 4. INTERAKSI OBJEK 3D  (Vault3D.Interact)
+   * ---------------------------------------------------------------------- */
+  var TAP_MS = 220, TAP_PX = 10, CLICK_MS = 500, REACH = 8, HOVER_EVERY = 0.09, TOUCH_SLOP = 14;
+  var UI_SELECTOR = 'a,button,input,select,textarea,label,summary,[role="button"],[role="dialog"],[data-no-3d],.leaflet-container';
+  var SLOP_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
+
+  var Interact = {};
+  var I = {
+    items: [], byId: Object.create(null), byMesh: Object.create(null), autoId: 0, bound: false,
+    ray: null, ndc: null, down: null, mouse: null, hoverT: 0, lastScroll: -1e9,
+    tip: null, tipItem: null, tipUntil: 0, cursorEl: null
+  };
+
+  function nowMs() { return window.performance && window.performance.now ? window.performance.now() : Date.now(); }
+  // Mode "Situs Desktop" di HP memperkecil halaman (scale < 1); ambang sentuh dikonversi ke ukuran layar.
+  function viewScale() {
+    var v = window.visualViewport && window.visualViewport.scale;
+    return v > 0 && v < 1 ? v : 1;
+  }
+  function isWithin(node, root) {
+    while (node) { if (node === root) return true; node = node.parent; }
+    return false;
+  }
+  function chainVisible(node) {
+    while (node) { if (node.visible === false) return false; node = node.parent; }
+    return true;
+  }
+  function safeCall(entry, name, a, b) {
+    try { return entry[name](a, b); }
+    catch (e) {
+      console.error('[Vault3D.Interact] ' + name + ' "' + entry.id + '" error:', e);
+      if (name === 'onUpdate') entry.onUpdate = null;
+    }
+  }
+  function wake() {
+    S.shadowDirty = true;
+    S.shadowUntil = S.time + 1.2;
+    if (S.active && !S.running && !S.ctxLost && !document.hidden) startLoop();
+  }
+
+  function statusOf(e) {
+    var s = e.state;
+    if (e.statusText) { var t = safeCall(e, 'statusText', s); return t ? String(t) : ''; }
+    if (typeof s === 'boolean') return s ? 'ON' : 'OFF';
+    if (s && typeof s === 'object') {
+      if (typeof s.status === 'string') return s.status;
+      return typeof s.on === 'boolean' ? (s.on ? 'ON' : 'OFF') : '';
+    }
+    return s === undefined || s === null ? '' : String(s);
+  }
+  function tipText(e) { var st = statusOf(e); return e.label + (st ? ' [' + st + ']' : ''); }
+
+  function setCursor(el) {
+    if (I.cursorEl === el) return;
+    if (I.cursorEl) I.cursorEl.style.cursor = '';
+    I.cursorEl = el || null;
+    if (el) el.style.cursor = 'pointer';
+  }
+  function hideTip() {
+    I.tipItem = null; I.tipUntil = 0;
+    if (I.tip) I.tip.style.display = 'none';
+    setCursor(null);
+  }
+  function showTip(entry, x, y, ms) {
+    if (!I.tip) {
+      I.tip = document.createElement('div');
+      I.tip.setAttribute('data-v3d-tip', '');
+      I.tip.setAttribute('role', 'status');
+      I.tip.style.cssText = 'position:fixed;z-index:60;pointer-events:none;white-space:nowrap;padding:.45em .8em;border-radius:.6em;' +
+        'background:rgba(16,18,24,.9);color:#fff;border:1px solid rgba(255,255,255,.18);font-family:system-ui,sans-serif;font-weight:600;line-height:1.3;';
+      document.body.appendChild(I.tip);
+    }
+    var tip = I.tip, k = 1 / viewScale();
+    I.tipItem = entry;
+    I.tipUntil = ms ? nowMs() + ms : 0;
+    tip.style.fontSize = (13 * k) + 'px';
+    tip.textContent = tipText(entry);
+    tip.style.display = 'block';
+    var w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = clamp(x - w / 2, 4, Math.max(4, window.innerWidth - w - 4)) + 'px';
+    tip.style.top = Math.max(4, y - h - 22 * k) + 'px';
+  }
+
+  // Objek pertama yang terlihat sepanjang sinar; dinding menghalangi, kaca tembus.
+  function pickAt(x, y) {
+    if (!S.renderer || !S.scene || !S.camera || !I.items.length) return null;
+    var T = window.THREE, rect = S.renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height || x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+    if (!I.ray) { I.ray = new T.Raycaster(); I.ndc = new T.Vector2(); }
+    I.ndc.set((x - rect.left) / rect.width * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+    S.scene.updateMatrixWorld();
+    S.camera.updateMatrixWorld();
+    I.ray.setFromCamera(I.ndc, S.camera);
+    I.ray.far = I.items.reduce(function (m, e) { return Math.max(m, e.maxDistance); }, REACH);
+    var hits = I.ray.intersectObjects(S.scene.children.filter(function (c) { return c !== S.sky; }), true);
+    var i, o, entry, m;
+    for (i = 0; i < hits.length; i++) {
+      for (o = hits[i].object, entry = null; o; o = o.parent) {
+        if (I.byMesh[o.uuid]) { entry = I.byMesh[o.uuid]; break; }
+      }
+      if (entry) {
+        // mesh terdaftar boleh berupa hitbox tak terlihat, asalkan induknya tidak disembunyikan
+        if (!chainVisible(entry.mesh.parent)) continue;
+        return hits[i].distance <= entry.maxDistance ? entry : null;
+      }
+      o = hits[i].object;
+      if (o.isPoints || o.isLine || o.isSprite || !chainVisible(o)) continue;
+      m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m || m.visible === false || (m.transparent && m.opacity < 0.5)) continue;
+      return null;
+    }
+    return null;
+  }
+  function pickTap(x, y, touch) {
+    var e = pickAt(x, y), r = TOUCH_SLOP / viewScale(), i;
+    for (i = 0; !e && touch && i < SLOP_DIRS.length; i++) e = pickAt(x + SLOP_DIRS[i][0] * r, y + SLOP_DIRS[i][1] * r);
+    return e;
+  }
+
+  // True bila event mengenai area 3D (kanvas atau lapisan transparan di atasnya), bukan tombol/panel HUD.
+  function isSceneTarget(t) {
+    if (!S.renderer || !S.container || !t) return false;
+    var cv = S.renderer.domElement;
+    if (t === cv || t === document.body || t === document.documentElement) return true;
+    var view = (S.container.closest && S.container.closest('#walkthrough-view')) || S.container;
+    if (!view.contains(t) || (t.closest && t.closest(UI_SELECTOR))) return false;
+    var el, cs, r, c, a, area = window.innerWidth * window.innerHeight * 0.85;
+    for (el = t; el && el !== view && !el.contains(cv); el = el.parentElement) {
+      cs = window.getComputedStyle(el); r = el.getBoundingClientRect();
+      c = /^rgba?\(([^)]+)\)/.exec(cs.backgroundColor || '');
+      a = c ? (c[1].split(',').length > 3 ? parseFloat(c[1].split(',')[3]) : 1) : 0;
+      if (r.width * r.height < area && (a > 0.3 || (cs.backgroundImage && cs.backgroundImage !== 'none'))) return false;
+    }
+    return true;
+  }
+
+  function travel(d, e) {
+    var dx = e.clientX - d.x, dy = e.clientY - d.y;
+    return Math.sqrt(dx * dx + dy * dy) * viewScale();
+  }
+  function onPointerDown(e) {
+    if (e.isPrimary === false) { I.down = null; return; }   // jari kedua = pinch, bukan tap
+    I.down = null;
+    if (e.button > 0 || !isSceneTarget(e.target)) return;
+    var touch = e.pointerType !== 'mouse';
+    I.down = {
+      id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, sy: window.scrollY || 0,
+      touch: touch, moved: false, stopScroll: touch && nowMs() - I.lastScroll < 120
+    };
+  }
+  function onPointerMove(e) {
+    var d = I.down;
+    if (d && d.id === e.pointerId && travel(d, e) >= TAP_PX) d.moved = true;
+    if (e.pointerType !== 'mouse') return;
+    if (!e.buttons && isSceneTarget(e.target)) I.mouse = { x: e.clientX, y: e.clientY, target: e.target };
+    else { I.mouse = null; hideTip(); }
+  }
+  function onPointerUp(e) {
+    var d = I.down;
+    I.down = null;
+    if (!d || d.id !== e.pointerId || d.moved || d.stopScroll) return;
+    if (e.timeStamp - d.t >= (d.touch ? TAP_MS : CLICK_MS) || travel(d, e) >= TAP_PX) return;
+    if (Math.abs((window.scrollY || 0) - d.sy) > 2) return;
+    var entry = pickTap(e.clientX, e.clientY, d.touch);
+    if (!entry) { hideTip(); return; }
+    toggleEntry(entry);
+    showTip(entry, e.clientX, e.clientY, 1800);
+  }
+  function onPointerCancel() { I.down = null; }
+  function onPointerOut(e) { if (e.pointerType === 'mouse' && !e.relatedTarget) { I.mouse = null; hideTip(); } }
+  function onScrollMark() { I.lastScroll = nowMs(); if (I.tipUntil) hideTip(); }
+
+  var LISTENERS = [
+    ['pointerdown', onPointerDown], ['pointermove', onPointerMove], ['pointerup', onPointerUp],
+    ['pointercancel', onPointerCancel], ['pointerout', onPointerOut], ['scroll', onScrollMark]
+  ];
+  var LISTEN_OPTS = { capture: true, passive: true };
+  function attachInteract() {
+    if (I.bound) return;
+    I.bound = true;
+    LISTENERS.forEach(function (l) { window.addEventListener(l[0], l[1], LISTEN_OPTS); });
+  }
+  function detachInteract() {
+    if (I.bound) LISTENERS.forEach(function (l) { window.removeEventListener(l[0], l[1], LISTEN_OPTS); });
+    I.bound = false; I.down = null; I.mouse = null;
+    hideTip();
+    if (I.tip && I.tip.parentNode) I.tip.parentNode.removeChild(I.tip);
+    I.tip = null;
+  }
+
+  function toggleEntry(e) {
+    var s = e.state, r;
+    if (typeof s === 'boolean') e.state = !s;
+    else if (s && typeof s.on === 'boolean') s.on = !s.on;
+    // pintu yang diklik lepas dari animasi scroll agar tidak saling timpa
+    S.doors.forEach(function (d) { if (isWithin(d.pivot, e.mesh) || isWithin(e.mesh, d.pivot)) d.manual = true; });
+    if (e.onToggle) { r = safeCall(e, 'onToggle', e.state); if (r !== undefined) e.state = r; }
+    wake();
+  }
+
+  function updateInteract(dt) {
+    var list = I.items.slice(), i, e;
+    for (i = 0; i < list.length; i++) {
+      if (list[i].onUpdate && safeCall(list[i], 'onUpdate', dt, list[i].state) === true) S.shadowDirty = true;
+    }
+    if (S.time < S.shadowUntil) S.shadowDirty = true;
+    I.hoverT += dt;
+    if (I.mouse && I.hoverT >= HOVER_EVERY) {
+      I.hoverT = 0;
+      e = pickAt(I.mouse.x, I.mouse.y);
+      if (e) { showTip(e, I.mouse.x, I.mouse.y, 0); setCursor(I.mouse.target); }
+      else if (!I.tipUntil) hideTip();
+    }
+    if (I.tipItem) {
+      if (I.tipUntil && nowMs() > I.tipUntil) hideTip();
+      else if (I.tip.textContent !== tipText(I.tipItem)) I.tip.textContent = tipText(I.tipItem);
+    }
+  }
+
+  Interact.register = function (mesh, opts) {
+    if (!mesh || !mesh.isObject3D) { console.warn('[Vault3D.Interact] register: objek bukan THREE.Object3D.'); return null; }
+    opts = opts || {};
+    var id = opts.id !== undefined ? String(opts.id) : 'obj' + (++I.autoId);
+    var init = opts.initialState === undefined ? false : opts.initialState, k, copy;
+    if (init && typeof init === 'object' && !Array.isArray(init)) {
+      copy = {}; for (k in init) copy[k] = init[k]; init = copy;
+    }
+    Interact.unregister(id);
+    if (I.byMesh[mesh.uuid]) Interact.unregister(I.byMesh[mesh.uuid].id);
+    var e = {
+      id: id, mesh: mesh, label: opts.label || id, group: opts.group || 'umum', state: init,
+      onToggle: opts.onToggle || null, onUpdate: opts.onUpdate || null, onDispose: opts.onDispose || null,
+      statusText: opts.statusText || null, maxDistance: opts.maxDistance > 0 ? +opts.maxDistance : REACH
+    };
+    I.items.push(e); I.byId[id] = e; I.byMesh[mesh.uuid] = e;
+    return e;
+  };
+  Interact.unregister = function (id) {
+    var e = I.byId[id];
+    if (!e) return false;
+    delete I.byId[id]; delete I.byMesh[e.mesh.uuid];
+    I.items.splice(I.items.indexOf(e), 1);
+    if (I.tipItem === e) hideTip();
+    if (e.onDispose) safeCall(e, 'onDispose');
+    return true;
+  };
+  Interact.clear = function () {
+    I.items.slice().forEach(function (e) { Interact.unregister(e.id); });
+    hideTip();
+  };
+  Interact.get = function (id) { return I.byId[id] || null; };
+  Interact.list = function (group) { return I.items.filter(function (e) { return !group || e.group === group; }); };
+  Interact.getState = function (id) { return I.byId[id] ? I.byId[id].state : undefined; };
+  Interact.setState = function (id, value, silent) {
+    var e = I.byId[id], r;
+    if (!e) return false;
+    e.state = value;
+    if (!silent && e.onToggle) { r = safeCall(e, 'onToggle', value); if (r !== undefined) e.state = r; }
+    wake();
+    return true;
+  };
+  Interact.toggle = function (id) {
+    if (!I.byId[id]) return false;
+    toggleEntry(I.byId[id]);
+    return true;
+  };
+  Interact.invalidateShadows = wake;
+
+  /* ---- Kalibrasi scroll: redaman eksponensial + batas kecepatan (satuan % tur) ---- */
+  var MOTION = { response: 6.5, maxSpeed: 45, minSpeed: 1.5 };
+  function stepProgress(dt) {
+    var diff = S.target - S.current, dist = Math.abs(diff);
+    if (!dist) return;
+    var step = dist * (1 - Math.exp(-MOTION.response * dt));
+    step = Math.max(MOTION.minSpeed * dt, Math.min(step, MOTION.maxSpeed * dt)); // tidak melompat, tidak merayap
+    S.current = step >= dist ? S.target : S.current + (diff > 0 ? step : -step);
+  }
+
   function renderFrame(now) {
     var dt = Math.min(now - S.lastT, 0.1);
     S.lastT = now; S.time += dt;
     var a = 1 - Math.pow(1 - 0.085, dt * 60);
-    S.current += (S.target - S.current) * a;
-    if (Math.abs(S.target - S.current) < 0.01) S.current = S.target;
+    stepProgress(dt);
     var p = S.current, vel = dt > 0 ? (p - S.prev) / dt : 0;
     S.prev = p;
     S.walk += (clamp(Math.abs(vel) / 18, 0, 1) - S.walk) * (1 - Math.pow(0.001, dt));
@@ -1256,6 +1558,7 @@
     if (S.onFrame) {
       try { S.onFrame(S.time, p, dt); } catch (e) { console.error('[WalkthroughEngine] onFrame error:', e); S.onFrame = null; }
     }
+    updateInteract(dt);
     if (S.animated) S.shadowDirty = true;
     if (S.shadowDirty) { S.renderer.shadowMap.needsUpdate = true; S.shadowDirty = false; }
     S.renderer.render(S.scene, S.camera);
@@ -1267,13 +1570,14 @@
     S.raf = window.requestAnimationFrame(loop);
     var now = ts * 0.001;
     if (S.lastT === 0) S.lastT = now - 0.016;
-    if (now - S.lastT < 0.013) return;     // batasi ~60 FPS (hemat baterai di layar 90/120Hz)
+    if (now < S.nextT - 0.002) return;     // rata-rata 60 FPS, termasuk di layar 90/120Hz
+    S.nextT = Math.max(S.nextT + 1 / 60, now);
     renderFrame(now);
   }
 
   function startLoop() {
     if (S.running || !S.renderer || S.ctxLost) return;
-    S.running = true; S.lastT = 0;
+    S.running = true; S.lastT = 0; S.nextT = 0;
     S.raf = window.requestAnimationFrame(loop);
   }
   function pauseLoop() {
@@ -1302,7 +1606,8 @@
   }
 
   /* ---- Public API ---- */
-  Engine.version = '1.0.0';
+  Engine.version = '1.1.0';
+  Engine.motion = MOTION;   // bisa disetel dari console: response, maxSpeed, minSpeed
 
   Engine.init = function (containerEl, onProgressUpdate) {
     var T = window.THREE;
@@ -1333,7 +1638,6 @@
     S.renderer = renderer; S.container = containerEl;
     S.isMobile = isPhoneOrDesktopSite();
 
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputEncoding = T.sRGBEncoding;
     if (T.SRGBColorSpace !== undefined) renderer.outputColorSpace = T.SRGBColorSpace;
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -1399,7 +1703,8 @@
     } else {
       console.warn('[WalkthroughEngine] SceneBuilder untuk "' + propertyData.id + '" belum terdaftar, memakai scene cadangan.');
     }
-    if (!result) { H.resetCache(); result = buildFallbackScene(propertyData); }
+    if (!result) { Interact.clear(); H.resetCache(); result = buildFallbackScene(propertyData); }
+    attachInteract();
 
     var group = result.group || result.root || result.sceneGroup || (result.isObject3D ? result : null);
     var meta = result.isObject3D ? (result.userData || {}) : result;
@@ -1528,6 +1833,15 @@
     return found;
   };
 
+  Engine.setZoom = function (z) {
+    z = +z;
+    if (isNaN(z)) return S.zoomTarget;
+    S.zoomTarget = clamp(z, 1, 2.5);
+    if (S.active && !S.running && !S.ctxLost && !document.hidden) startLoop();
+    return S.zoomTarget;
+  };
+  Engine.resetZoom = function () { return Engine.setZoom(1); };
+
   Engine.getProgress = function () { return { current: S.current, target: S.target }; };
   Engine.getWaypoints = function () { return S.waypoints.slice(); };
   Engine.isRunning = function () { return S.running; };
@@ -1543,6 +1857,7 @@
     S.zoom = 1; S.zoomTarget = 1; if (S.camera) { S.camera.zoom = 1; S.camera.updateProjectionMatrix(); }
     S.active = false;
     pauseLoop();
+    detachInteract();
     clearProperty();
     S.target = 0; S.current = 0; S.prev = 0; S.walk = 0;
     S.lastEmit = { pct: -999, idx: -2, end: null };
@@ -1556,6 +1871,7 @@
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('wheel', onZoomWheel);
       S.bound = false;
     }
     if (S.resizeObs) { S.resizeObs.disconnect(); S.resizeObs = null; }
@@ -1566,11 +1882,12 @@
       S.renderer.dispose();
       if (S.renderer.forceContextLoss) S.renderer.forceContextLoss();
     }
-    S.renderer = null; S.scene = null; S.camera = null; S.container = null;
+    S.renderer = null; S.scene = null; S.camera = null; S.container = null; S.sizeKey = '';
   };
 
   V.TextureHelpers = H;
   V.WalkthroughEngine = Engine;
+  V.Interact = Interact;
   V.SceneBuilders = V.SceneBuilders || {};
 
 })(window, document);

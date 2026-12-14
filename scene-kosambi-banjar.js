@@ -5,6 +5,11 @@
 (function () {
   "use strict";
   var V3D = (window.Vault3D = window.Vault3D || {});
+  function a5Run(name, scene, cfg) {
+    var fn = (window.Vault3D && Vault3D[name]) || window[name];
+    if (typeof fn !== "function") return null;
+    try { return fn(scene, cfg); } catch (e) { console.warn("[Akun5] " + name + ": " + e.message); return null; }
+  }
   V3D.SceneBuilders = V3D.SceneBuilders || {};
 
   var H = 3.0;    // tinggi plafon
@@ -472,6 +477,11 @@
         }
       };
       main.userData.door = door;
+    a5Run("setupLightingAndSwitches", group, { THREE: T, preset: "kosambi-banjar", id: style.id });
+    a5Run("setupBathroomWaterPhysics", group, { THREE: T, preset: "kosambi", id: style.id });
+    group.userData.kitchenAndDoors = a5Run("setupKitchenAndDoors", group, {
+      THREE: T, profile: style.id, id: style.id, pivots: { "pintu-utama": main }
+    });
 
       var waypoints = approach.concat(INSIDE).map(function (w) {
         var pos = new T.Vector3(w[1], 1.55, w[2]);
