@@ -27,14 +27,14 @@
 
   const THEMES = {
     dark: {
-      colors: ['#ffffff', '#ffffff', '#93c5fd', '#fde047'],
+      colors: ['#ffffff', '#bfdbfe', '#60a5fa', '#fde047'],
       aurora: ['212,175,55', '59,130,246'],
-      auroraAlpha: 0.2, alpha: 0.95, scale: 1, blend: 'lighter'
+      auroraAlpha: 0.36, alpha: 1, scale: 1.3, blend: 'lighter'
     },
     light: {
-      colors: ['#d97706', '#d97706', '#0284c7', '#64748b'],
+      colors: ['#b45309', '#b45309', '#0369a1', '#334155'],
       aurora: ['245,158,11', '2,132,199'],
-      auroraAlpha: 0.16, alpha: 0.75, scale: 1.2, blend: 'source-over'
+      auroraAlpha: 0.28, alpha: 0.95, scale: 1.45, blend: 'source-over'
     }
   };
 
@@ -130,7 +130,7 @@
     S.canvas.style.height = `${h}px`;
     S.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const total = w < 768 ? 55 : 110;
+    const total = w < 768 ? 75 : 140;
     if (S.particles.length !== total) seedParticles(total);
     if (!S.raf) draw(0);
   }
