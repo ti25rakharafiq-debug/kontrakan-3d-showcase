@@ -200,13 +200,18 @@
       return pivot;
     }
 
+    /* start and end are scroll percentages (0..100), same scale as the waypoints */
     function registerDoor(pivot, angle, start, end) {
-      pivot.userData = { openAngle: angle, startProgress: start, endProgress: end };
+      pivot.userData = {
+        openAngle: angle, startProgress: start, endProgress: end,
+        startPct: start, endPct: end, triggerPct: end, range: [start, end]
+      };
       doorsToAnimate.push({
         mesh: pivot, door: pivot, pivot: pivot, object: pivot, axis: "y",
         openAngle: angle, angle: angle, targetRotationY: angle,
         start: start, end: end, startProgress: start, endProgress: end,
-        openAt: end, triggerProgress: end, range: [start, end]
+        openAt: end, triggerProgress: end, range: [start, end],
+        startPct: start, endPct: end, triggerPct: end
       });
     }
 
@@ -318,7 +323,7 @@
 
       frameRect(dx, 0.12, 2.1, 0.94, 0.02, 0.17);
       var door = hingedDoor("pintu-" + n, dx - 0.43, -0.02, 0.86, 1.92, M.wood);
-      if (n === selected) registerDoor(door, 1.65, 0.13, 0.18);
+      if (n === selected) registerDoor(door, 1.65, 13, 18);
 
       /* window with teralis and both bovenlicht */
       frameRect(wx, 0.95, 2.1, 1.2, 0.02, 0.17);
@@ -468,7 +473,7 @@
     wall(cx - 1.45, cx + 1.45, 2.75, -7.4, 0.1, M.inner, [hole(doorX, 0.8, 0, 2.05)]);
     frameRect(doorX, 0.12, 2.05, 0.86, -7.4, 0.13);
     var bathDoor = hingedDoor("pintu-kamar-mandi", doorX - 0.38, -7.43, 0.76, 1.87, mat(config.bathDoor));
-    registerDoor(bathDoor, 1.65, 0.81, 0.86);
+    registerDoor(bathDoor, 1.65, 81, 86);
     plane(2.88, 1.55, tileMat("#cfe3e4", "#7f9fa3", 2.88, 1.55, 0.25), cx, 0.9, -8.922);
     [-1, 1].forEach(function (side) {
       plane(1.47, 1.55, tileMat("#cfe3e4", "#7f9fa3", 1.47, 1.55, 0.25), cx + side * 1.43, 0.9, -8.18)
@@ -512,8 +517,10 @@
     function wp(progress, label, px, py, pz, lx, ly, lz) {
       var pos = new THREE.Vector3(px, py, pz);
       var look = new THREE.Vector3(lx, ly, lz);
+      var pct = Math.round(progress * 1000) / 10; /* 0..1 -> 0..100 */
       return {
-        progress: progress, t: progress, scroll: progress, label: label,
+        pct: pct, progress: pct, t: pct, scroll: pct, label: label,
+        interior: pz < 0, /* facade is at z = 0, inside is -z */
         position: pos, pos: pos, lookAt: look, target: look
       };
     }
